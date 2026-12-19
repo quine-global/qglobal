@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Signed Userscripts",
+  "version": "0.1.0",
+  "description": "Mount URLs of userscripts signed by authorities you trust.",
+  "minimum_chrome_version": "138",
+  "permissions": ["userScripts", "storage", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "src/background.js", "type": "module" },
+  "options_ui": { "page": "src/options.html", "open_in_tab": true },
+  "action": { "default_title": "Signed Userscripts" }
+}

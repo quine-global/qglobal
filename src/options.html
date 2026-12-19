@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Signed Userscripts</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+  body { max-width: 860px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; margin-bottom: .25rem; }
+  h2 { font-size: 1.1rem; margin-top: 2rem; }
+  .lede, .muted { color: GrayText; }
+  form { display: flex; gap: .5rem; flex-wrap: wrap; margin: .5rem 0 1rem; }
+  input { flex: 1 1 14rem; padding: .4rem .5rem; font: inherit; }
+  button { padding: .4rem .8rem; font: inherit; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: .45rem .4rem; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, transparent); vertical-align: top; }
+  code { font-size: .85em; word-break: break-all; }
+  .bad { color: #c62828; }
+  .good { color: #2e7d32; }
+  .warn { border: 1px solid #c62828; border-radius: 6px; padding: .75rem 1rem; margin: 1rem 0; }
+  .empty { color: GrayText; font-style: italic; }
+  #message:empty { display: none; }
+  #message { margin: .5rem 0; }
+</style>
+</head>
+<body>
+<h1>Signed Userscripts</h1>
+<p class="lede">Mount a URL to run the userscript it serves, if one of the
+authorities you trust signed it. A trusted authority can sign anything, for
+any site, so trust only keys whose owners you'd let run code in your browser.</p>
+
+<div id="userscripts-off" class="warn" hidden>
+  <strong>User scripts are off.</strong> Nothing mounted can run until you turn
+  on <em>Allow User Scripts</em> for this extension: open
+  <code>chrome://extensions</code>, choose <em>Details</em> under Signed
+  Userscripts, and switch it on. Then reload this page.
+</div>
+
+<p id="message" role="status"></p>
+
+<h2>Mounts</h2>
+<form id="mount-form">
+  <input id="mount-url" type="url" required placeholder="https://example.com/scripts/thing.signed.json">
+  <button>Mount</button>
+  <button type="button" id="refresh-all">Check all for updates</button>
+</form>
+<table>
+  <thead><tr><th>Script</th><th>Signed by</th><th>Status</th><th></th></tr></thead>
+  <tbody id="mounts"></tbody>
+</table>
+
+<h2>Trusted authorities</h2>
+<form id="authority-form">
+  <input id="authority-name" required placeholder="Name (for you)" style="flex: 0 1 12rem">
+  <input id="authority-key" required placeholder="Ed25519 public key, base64url (43 characters)">
+  <button>Trust</button>
+</form>
+<table>
+  <thead><tr><th>Name</th><th>Public key</th><th></th></tr></thead>
+  <tbody id="authorities"></tbody>
+</table>
+
+<script type="module" src="options.js"></script>
+</body>
+</html>

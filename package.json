@@ -1,0 +1,10 @@
+{
+  "name": "signed-userscripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "sign": "node tools/sign.mjs"
+  },
+  "engines": { "node": ">=22" }
+}
