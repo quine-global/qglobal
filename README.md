@@ -27,8 +27,10 @@ Then:
    - Chrome: turn on **Allow User Scripts** in the extension's **Details**;
    - Firefox: click **Allow user scripts…** on its page (or turn on the
      permission in `about:addons` → GlobalOS → **Permissions**).
-2. Click the toolbar icon. Under **Trusted authorities**, add an
-   authority's name and public key.
+2. Click the toolbar icon. Under **Trusted authorities**, install an
+   authority's certificate (`*.authority.json`) from its URL or as a file.
+   You'll see its name and fingerprint before it's trusted: check the
+   fingerprint with whoever gave it to you.
 3. Under **Mounts**, enter a URL. If it serves a document signed for that
    URL by an authority you trust, the script runs on the sites it names.
 
@@ -52,16 +54,34 @@ What happens when something changes:
 |---|---|
 | An update fails any check, or can't be fetched | The last good version keeps running, and the error shows |
 | You stop trusting an authority | Scripts that only it signed stop at once |
+| An authority's certificate expires | Its signatures stop counting at the next check |
+| You install a newer certificate for the same key | It replaces the old one (a renewal, or a new name) |
 | A stored document expires | It stops at the next check |
+
+## Authority certificates
+
+An authority is installed from its certificate, which works like a root
+certificate: a name, a public key, an issued date and optionally an expiry
+date and description, signed by that same key. The self-signature means
+nobody can pass the key around under another name. It doesn't make anyone
+trustworthy: installing the certificate is what does that. Authorities
+added before certificates existed (a name and a pasted key) keep working,
+and show as *added by key*.
 
 ## For authorities
 
 ```sh
-node tools/sign.mjs keygen alice            # writes alice.key, prints the public key
-node tools/sign.mjs sign --key alice.key \
+node tools/sign.mjs keygen quine --name Quine --expires 2028-01-01 \
+  --description "Quine Global"              # writes quine.key and quine.authority.json
+node tools/sign.mjs certify --key quine.key --name Quine \
+  --expires 2029-01-01 > quine.authority.json  # renew: a newer certificate, same key
+node tools/sign.mjs sign --key quine.key \
   --url https://example.com/hello.signed.json hello.user.js > hello.signed.json
 node tools/sign.mjs cosign --key bob.key hello.signed.json > both.json
 ```
+
+Publish `quine.authority.json` where people can install it, and hand out
+its fingerprint (GlobalOS shows it) by another route so they can check it.
 
 Serve the output at exactly the `--url` you signed for. `sign` reads
 these from the script's `==UserScript==` header:

@@ -27,8 +27,31 @@
 //
 // Any trusted authority's signature is enough, and it can sign anything:
 // any site, any code, either world. Trust is all or nothing.
+//
+// An authority comes as a certificate, a file people install to trust it:
+//
+//   {
+//     "format": "signed-userscript-authority/v1",
+//     "certificate": "<base64url of the certificate's JSON bytes>",
+//     "sig": "<base64url Ed25519 signature of those bytes by its own key>"
+//   }
+//
+// The certificate:
+//
+//   {
+//     "name": "Quine",             what it's called, shown to people
+//     "key": "<base64url Ed25519 public key>",
+//     "issued": "2026-12-19T00:00:00Z",
+//     "expires": "2028-01-01T00:00:00Z" (optional; past it, not trusted),
+//     "description": "…" (optional)
+//   }
+//
+// Like a root certificate it's self-signed: the signature proves its name
+// and dates came from whoever holds the key, so nobody can pass the key
+// round under another name. It says nothing about whether to trust them.
 
 export const FORMAT = 'signed-userscript/v1';
+export const AUTHORITY_FORMAT = 'signed-userscript-authority/v1';
 
 const RUN_AT = new Set(['document_start', 'document_end', 'document_idle']);
 const WORLDS = new Set(['USER_SCRIPT', 'MAIN']);
@@ -63,9 +86,53 @@ export async function importAuthorityKey(key) {
 }
 
 /**
+ * Checks an authority certificate (parsed JSON) and returns what it
+ * certifies: { name, key, issued, expires?, description? }. Throws
+ * VerifyError if it isn't one, its signature is wrong, or it has expired.
+ */
+export async function readAuthorityCertificate(doc, { now = new Date() } = {}) {
+  if (!doc || typeof doc !== 'object') throw new VerifyError('not a JSON object');
+  if (doc.format !== AUTHORITY_FORMAT) throw new VerifyError(`not an authority certificate (format isn't ${AUTHORITY_FORMAT})`);
+  if (typeof doc.certificate !== 'string' || typeof doc.sig !== 'string') throw new VerifyError('no certificate or signature');
+  const bytes = b64uDecode(doc.certificate);
+  let cert;
+  try {
+    cert = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new VerifyError('the certificate is not JSON');
+  }
+  if (!cert || typeof cert !== 'object') throw new VerifyError('the certificate is not an object');
+  if (typeof cert.name !== 'string' || !cert.name.trim()) throw new VerifyError('the certificate has no name');
+  const publicKey = await importAuthorityKey(cert.key);
+  if (!(await crypto.subtle.verify({ name: 'Ed25519' }, publicKey, b64uDecode(doc.sig), bytes))) {
+    throw new VerifyError("the certificate's signature is not its own key's");
+  }
+  for (const k of ['issued', 'expires']) {
+    if (cert[k] !== undefined && Number.isNaN(new Date(cert[k]).getTime())) throw new VerifyError(`${k} is not a date`);
+  }
+  if (cert.issued === undefined) throw new VerifyError('the certificate has no issued date');
+  if (cert.description !== undefined && typeof cert.description !== 'string') throw new VerifyError('description is not text');
+  if (cert.expires !== undefined && now >= new Date(cert.expires)) throw new VerifyError(`${cert.name}'s certificate expired ${cert.expires}`);
+  const { name, key, issued, expires, description } = cert;
+  return { name: name.trim(), key, issued, ...(expires ? { expires } : {}), ...(description ? { description } : {}) };
+}
+
+/** Whether a stored authority is trusted at `now`: not past its expiry. */
+export function authorityCurrent(authority, now = new Date()) {
+  return authority.expires === undefined || now < new Date(authority.expires);
+}
+
+/** A short, readable fingerprint of a public key: SHA-256, first 16 bytes. */
+export async function fingerprint(key) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', b64uDecode(key)));
+  return Array.from(hash.slice(0, 16), (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(':');
+}
+
+/**
  * Verifies `doc` (parsed JSON) for mounting at `url`.
  *
- * authorities: [{ name, key }]; minRevision: the last revision accepted for
+ * authorities: [{ name, key, expires? }] (an expired one doesn't count);
+ * minRevision: the last revision accepted for
  * this URL (rollback protection); now: a Date.
  *
  * Returns { payload, signedBy: [authority names] } or throws VerifyError.
@@ -79,7 +146,7 @@ export async function verifyDocument(doc, { url, authorities, minRevision = 0, n
   const bytes = b64uDecode(doc.payload);
   const signedBy = [];
   for (const { key, sig } of doc.signatures) {
-    const authority = authorities.find((a) => a.key === key);
+    const authority = authorities.find((a) => a.key === key && authorityCurrent(a, now));
     if (!authority) continue;
     let ok = false;
     try {

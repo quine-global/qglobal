@@ -4,7 +4,11 @@
 // The options page talks to it with runtime messages.
 //
 // Stored:
-//   authorities: [{ name, key }]
+//   authorities: [{ name, key, issued, expires, description, certificate,
+//                   installedAt }]
+//     installed from authority certificates (verify.js); `certificate` is
+//     the certificate itself. Older ones, added by name and key, are just
+//     { name, key }.
 //   mounts: { [url]: { doc, revision, signedBy, name, version, error,
 //                      trustError, checkedAt, active } }
 //
@@ -15,10 +19,11 @@
 // restart or a failed refresh, and so removing an authority can be checked
 // without the network.
 
-import { VerifyError, importAuthorityKey, mountId, verifyDocument } from './verify.js';
+import { VerifyError, mountId, readAuthorityCertificate, verifyDocument } from './verify.js';
 
 const REFRESH_MINUTES = 6 * 60;
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+const MAX_CERTIFICATE_BYTES = 64 * 1024;
 
 async function load() {
   const { authorities = [], mounts = {} } = await chrome.storage.local.get(['authorities', 'mounts']);
@@ -166,16 +171,38 @@ const handlers = {
   async status() {
     return { ...(await load()), userScripts: await userScriptsAvailable() };
   },
-  async addAuthority({ name, key }) {
-    name = String(name ?? '').trim();
-    key = String(key ?? '').trim();
-    if (!name) throw new Error('give the authority a name');
-    await importAuthorityKey(key);
+  /** Fetches an authority certificate, for the options page to show before installing. */
+  async fetchAuthority({ url }) {
+    url = checkUrl(url);
+    const res = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'follow' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (text.length > MAX_CERTIFICATE_BYTES) throw new Error('too large for an authority certificate');
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch {
+      throw new VerifyError('not JSON');
+    }
+    await readAuthorityCertificate(doc);
+    return doc;
+  },
+  /**
+   * Installs an authority certificate. One for a key already trusted
+   * replaces it if it's newer (a renewal, or a new name); otherwise it's
+   * already installed.
+   */
+  async addAuthority({ certificate }) {
+    const cert = await readAuthorityCertificate(certificate);
     const state = await load();
-    if (state.authorities.some((a) => a.key === key)) throw new Error('that key is already trusted');
-    state.authorities.push({ name, key });
+    const entry = { ...cert, certificate, installedAt: new Date().toISOString() };
+    const i = state.authorities.findIndex((a) => a.key === cert.key);
+    if (i < 0) state.authorities.push(entry);
+    else if (!state.authorities[i].issued || new Date(cert.issued) > new Date(state.authorities[i].issued)) state.authorities[i] = entry;
+    else throw new Error(`${state.authorities[i].name} is already installed, with a certificate no older than this one`);
     await save({ authorities: state.authorities });
     await reconcile();
+    return { ...cert, replaced: i >= 0 };
   },
   async removeAuthority({ key }) {
     const state = await load();

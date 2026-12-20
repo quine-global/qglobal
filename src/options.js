@@ -1,7 +1,10 @@
 // The options page: lists and changes authorities and mounts through the
 // background (background.js), which does all the work.
 
+import { authorityCurrent, fingerprint, readAuthorityCertificate } from './verify.js';
+
 const $ = (id) => document.getElementById(id);
+const day = (d) => new Date(d).toLocaleDateString();
 
 async function call(type, args = {}) {
   const r = await chrome.runtime.sendMessage({ type, ...args });
@@ -71,21 +74,35 @@ async function render() {
   });
   $('mounts').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colSpan: 4, className: 'empty', textContent: 'Nothing mounted.' }))]));
 
-  const arows = authorities.map((a) =>
-    el(
-      'tr',
-      {},
-      el('td', { textContent: a.name }),
-      el('td', {}, el('code', { textContent: a.key })),
-      el(
-        'td',
+  const arows = await Promise.all(
+    authorities.map(async (a) => {
+      const current = authorityCurrent(a);
+      let valid;
+      if (!a.issued) valid = el('div', { className: 'muted', textContent: 'No certificate: added by key' });
+      else if (!current) valid = el('div', { className: 'bad', textContent: `Expired ${day(a.expires)}: not trusted` });
+      else valid = el('div', { textContent: a.expires ? `${day(a.issued)} to ${day(a.expires)}` : `Since ${day(a.issued)}, no expiry` });
+      return el(
+        'tr',
         {},
-        button('Stop trusting', () => {
-          if (!confirm(`Stop trusting ${a.name}? Scripts only it signed stop running.`)) return;
-          act(() => call('removeAuthority', { key: a.key }), `Stopped trusting ${a.name}.`);
-        }),
-      ),
-    ),
+        el(
+          'td',
+          {},
+          el('strong', { textContent: a.name }),
+          a.description ? el('div', { className: 'muted', textContent: a.description }) : '',
+          el('div', { className: 'fp', textContent: await fingerprint(a.key) }),
+          el('details', {}, el('summary', { textContent: 'Public key' }), el('code', { textContent: a.key })),
+        ),
+        el('td', {}, valid, a.installedAt ? el('div', { className: 'muted', textContent: `Installed ${day(a.installedAt)}` }) : ''),
+        el(
+          'td',
+          {},
+          button('Stop trusting', () => {
+            if (!confirm(`Stop trusting ${a.name}? Scripts only it signed stop running.`)) return;
+            act(() => call('removeAuthority', { key: a.key }), `Stopped trusting ${a.name}.`);
+          }),
+        ),
+      );
+    }),
   );
   $('authorities').replaceChildren(...(arows.length ? arows : [el('tr', {}, el('td', { colSpan: 3, className: 'empty', textContent: 'No authorities: nothing can be mounted yet.' }))]));
 }
@@ -114,15 +131,51 @@ $('allow-userscripts').addEventListener('click', () =>
 
 $('refresh-all').addEventListener('click', () => act(() => call('refresh'), 'Checked every mount.'));
 
-$('authority-form').addEventListener('submit', (e) => {
+/** Shows what a certificate certifies and, if the user agrees, installs it. */
+async function install(certificate) {
+  const cert = await readAuthorityCertificate(certificate);
+  // Say so before asking, rather than after: the background checks again.
+  const { authorities } = await call('status');
+  const have = authorities.find((a) => a.key === cert.key);
+  if (have?.issued && new Date(cert.issued) <= new Date(have.issued)) {
+    throw new Error(`${have.name} is already installed, with a certificate no older than this one.`);
+  }
+  const lines = [
+    ...(have ? [`This renews ${have.name}'s certificate (same key).`] : []),
+    `Trust ${cert.name}?`,
+    ...(cert.description ? [cert.description] : []),
+    `Fingerprint: ${await fingerprint(cert.key)}`,
+    cert.expires ? `Valid until ${day(cert.expires)}.` : 'No expiry.',
+    '',
+    'A trusted authority can sign scripts that run anything on any site. Trust it only if you would let it run code in your browser.',
+  ];
+  if (!confirm(lines.join('\n'))) return say('Not installed.');
+  const r = await call('addAuthority', { certificate });
+  say(r.replaced ? `Updated ${r.name}'s certificate.` : `Trusting ${r.name}.`);
+}
+
+$('authority-url-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const name = $('authority-name').value;
-  const key = $('authority-key').value;
   act(async () => {
-    await call('addAuthority', { name, key });
-    $('authority-name').value = '';
-    $('authority-key').value = '';
-  }, `Trusting ${name.trim()}.`);
+    await install(await call('fetchAuthority', { url: $('authority-url').value.trim() }));
+    $('authority-url').value = '';
+  });
+});
+
+$('authority-file-button').addEventListener('click', () => $('authority-file').click());
+$('authority-file').addEventListener('change', () => {
+  const file = $('authority-file').files[0];
+  $('authority-file').value = '';
+  if (!file) return;
+  act(async () => {
+    let doc;
+    try {
+      doc = JSON.parse(await file.text());
+    } catch {
+      throw new Error(`${file.name} is not an authority certificate (not JSON)`);
+    }
+    await install(doc);
+  });
 });
 
 render().catch((e) => say(e.message, true));

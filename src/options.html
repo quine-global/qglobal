@@ -21,6 +21,8 @@
   .empty { color: GrayText; font-style: italic; }
   #message:empty { display: none; }
   #message { margin: .5rem 0; }
+  .fp { font-family: ui-monospace, monospace; font-size: .8em; }
+  details summary { cursor: pointer; color: GrayText; font-size: .85em; }
 </style>
 </head>
 <body>
@@ -54,13 +56,17 @@ any site, so trust only keys whose owners you'd let run code in your browser.</p
 </table>
 
 <h2>Trusted authorities</h2>
-<form id="authority-form">
-  <input id="authority-name" required placeholder="Name (for you)" style="flex: 0 1 12rem">
-  <input id="authority-key" required placeholder="Ed25519 public key, base64url (43 characters)">
-  <button>Trust</button>
+<p class="muted">An authority is installed from its certificate
+(<code>*.authority.json</code>), which carries its name and key, signed by
+that key. Check the fingerprint with whoever gave it to you.</p>
+<form id="authority-url-form">
+  <input id="authority-url" type="url" required placeholder="https://example.com/quine.authority.json">
+  <button>Install from URL</button>
+  <button type="button" id="authority-file-button">Install certificate file…</button>
+  <input id="authority-file" type="file" accept=".json,application/json" hidden>
 </form>
 <table>
-  <thead><tr><th>Name</th><th>Public key</th><th></th></tr></thead>
+  <thead><tr><th>Authority</th><th>Valid</th><th></th></tr></thead>
   <tbody id="authorities"></tbody>
 </table>
 
