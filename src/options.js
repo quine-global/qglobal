@@ -1,5 +1,5 @@
 // The options page: lists and changes authorities and mounts through the
-// service worker (background.js), which does all the work.
+// background (background.js), which does all the work.
 
 const $ = (id) => document.getElementById(id);
 
@@ -37,6 +37,8 @@ function button(label, onclick) {
 async function render() {
   const { authorities, mounts, userScripts } = await call('status');
   $('userscripts-off').hidden = userScripts;
+  $('userscripts-chrome').hidden = askForUserScripts;
+  $('userscripts-firefox').hidden = !askForUserScripts;
 
   const rows = Object.entries(mounts).map(([url, m]) => {
     const status = [];
@@ -97,6 +99,18 @@ $('mount-form').addEventListener('submit', (e) => {
     say(`Mounted ${m.name}, signed by ${m.signedBy.join(', ')}.`);
   });
 });
+
+// Firefox makes userScripts an optional permission, asked for from a click
+// (permissions.request must be called before anything is awaited); Chrome
+// has its "Allow User Scripts" switch instead.
+const askForUserScripts = chrome.runtime.getManifest().optional_permissions?.includes('userScripts') ?? false;
+$('allow-userscripts').addEventListener('click', () =>
+  act(async () => {
+    const granted = await chrome.permissions.request({ permissions: ['userScripts'] });
+    if (!granted) throw new Error('User scripts are still off: nothing mounted can run.');
+    await call('reconcile');
+  }, 'User scripts allowed.'),
+);
 
 $('refresh-all').addEventListener('click', () => act(() => call('refresh'), 'Checked every mount.'));
 

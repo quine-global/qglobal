@@ -1,6 +1,7 @@
-// The extension's service worker: keeps the trusted authorities and the
-// mounted URLs in chrome.storage.local, and the registered user scripts in
-// step with them. The options page talks to it with runtime messages.
+// The extension's background (Chrome's service worker, Firefox's event
+// page): keeps the trusted authorities and the mounted URLs in
+// chrome.storage.local, and the registered user scripts in step with them.
+// The options page talks to it with runtime messages.
 //
 // Stored:
 //   authorities: [{ name, key }]
@@ -26,7 +27,11 @@ async function load() {
 
 const save = (state) => chrome.storage.local.set(state);
 
-/** Whether the user turned on "Allow User Scripts" for this extension. */
+/**
+ * Whether user scripts may run: in Chrome, the user turned on "Allow User
+ * Scripts" for this extension; in Firefox, granted its optional userScripts
+ * permission (until then chrome.userScripts doesn't exist).
+ */
 async function userScriptsAvailable() {
   try {
     await chrome.userScripts.getScripts();
@@ -62,9 +67,13 @@ async function unregister(url) {
  * are now, without the network, and registers or unregisters to match.
  * Also drops scripts left registered for URLs that aren't mounted.
  */
-async function reconcile() {
-  if (!(await userScriptsAvailable())) return;
+async function reconcileNow() {
   const state = await load();
+  if (!(await userScriptsAvailable())) {
+    for (const m of Object.values(state.mounts)) m.active = false;
+    await save({ mounts: state.mounts });
+    return;
+  }
   const wanted = new Set();
   for (const [url, m] of Object.entries(state.mounts)) {
     if (!m.doc) continue;
@@ -86,6 +95,14 @@ async function reconcile() {
   const stale = (await chrome.userScripts.getScripts()).map((s) => s.id).filter((id) => !wanted.has(id));
   if (stale.length) await chrome.userScripts.unregister({ ids: stale });
   await save({ mounts: state.mounts });
+}
+
+// One at a time: two at once could both find a script unregistered and
+// both register it.
+let reconciling = Promise.resolve();
+function reconcile() {
+  reconciling = reconciling.then(reconcileNow, reconcileNow);
+  return reconciling;
 }
 
 /**
@@ -143,6 +160,9 @@ function checkUrl(url) {
 }
 
 const handlers = {
+  async reconcile() {
+    await reconcile();
+  },
   async status() {
     return { ...(await load()), userScripts: await userScriptsAvailable() };
   },
@@ -205,6 +225,10 @@ chrome.runtime.onInstalled.addListener(async () => {
   await reconcile();
 });
 chrome.runtime.onStartup.addListener(reconcile);
+// Firefox: the userScripts permission granted or taken back (on the
+// options page, or in about:addons).
+chrome.permissions.onAdded.addListener(reconcile);
+chrome.permissions.onRemoved.addListener(reconcile);
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name !== 'refresh') return;
   await refreshAll();

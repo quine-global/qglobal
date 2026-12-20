@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Signed Userscripts</title>
+<title>GlobalOS</title>
 <style>
   :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
   body { max-width: 860px; margin: 2rem auto; padding: 0 1rem; }
@@ -24,16 +24,20 @@
 </style>
 </head>
 <body>
-<h1>Signed Userscripts</h1>
+<h1>GlobalOS</h1>
 <p class="lede">Mount a URL to run the userscript it serves, if one of the
 authorities you trust signed it. A trusted authority can sign anything, for
 any site, so trust only keys whose owners you'd let run code in your browser.</p>
 
 <div id="userscripts-off" class="warn" hidden>
-  <strong>User scripts are off.</strong> Nothing mounted can run until you turn
+  <strong>User scripts are off.</strong>
+  <span id="userscripts-chrome">Nothing mounted can run until you turn
   on <em>Allow User Scripts</em> for this extension: open
-  <code>chrome://extensions</code>, choose <em>Details</em> under Signed
-  Userscripts, and switch it on. Then reload this page.
+  <code>chrome://extensions</code>, choose <em>Details</em> under GlobalOS,
+  and switch it on. Then reload this page.</span>
+  <span id="userscripts-firefox" hidden>Nothing mounted can run until you
+  allow GlobalOS to run user scripts.
+  <button type="button" id="allow-userscripts">Allow user scripts…</button></span>
 </div>
 
 <p id="message" role="status"></p>

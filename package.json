@@ -1,10 +1,11 @@
 {
-  "name": "signed-userscripts",
+  "name": "globalos",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "sign": "node tools/sign.mjs"
+    "sign": "node tools/sign.mjs",
+    "firefox": "node tools/firefox.mjs"
   },
   "engines": { "node": ">=22" }
 }
